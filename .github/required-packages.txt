@@ -15,7 +15,8 @@ luci-app-airoha-npu
 luci-app-frpc
 luci-app-zerotier
 luci-app-homeproxy
-sing-box
+sing-box-tiny
+!sing-box
 
 # 集客 AC：两个目录必须同时在（luci 界面的 LUCI_DEPENDS 依赖 gecoosac
 # 及其 PROVIDES），漏一个依赖就解析失败 → 整包被静默剔除

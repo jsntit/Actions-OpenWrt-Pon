@@ -12,7 +12,8 @@
 
 luci-app-airoha-npu
 luci-app-homeproxy
-sing-box
+sing-box-tiny
+!sing-box
 
 # tailscale 走 whzhni1/luci-app-tailscale：自带 /etc/init.d/tailscale 与
 # /etc/config/tailscale，二进制由插件首次开启时自己下（update.sh ensure-core）。

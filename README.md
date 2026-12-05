@@ -160,7 +160,7 @@ sed -i 's|^# CONFIG_PACKAGE_luci-app-xxx is not set|CONFIG_PACKAGE_luci-app-xxx=
 |---|---|---|---|
 | `luci-app-frpc` | `luci-app-frpc` | `frpc` | luci feeds；`frpc` 来自 packages 的 `net/frp` |
 | `luci-app-zerotier` | `luci-app-zerotier` | `zerotier` | luci feeds；`zerotier` 来自 packages 的 `net/zerotier` |
-| `luci-app-homeproxy` | `luci-app-homeproxy` | `sing-box`、`firewall4`、`kmod-nft-tproxy`、`ucode-mod-digest` | luci feeds；`sing-box` 来自 packages 的 `net/sing-box`；`ucode-mod-digest` 来自主仓库 `package/utils/ucode` |
+| `luci-app-homeproxy` | `luci-app-homeproxy` | `sing-box-tiny`（提供 `sing-box`）、`firewall4`、`kmod-nft-tproxy`、`ucode-mod-digest` | luci feeds；`sing-box-tiny` 来自 packages 的 `net/sing-box`；`ucode-mod-digest` 来自主仓库 `package/utils/ucode` |
 | `luci-app-tailscale-community` | `luci-app-tailscale-community` | `tailscale`、`ip-full` | luci feeds（作者 Tokisaki-Galaxy）；`tailscale` 来自 packages 的 `net/tailscale`，需 `golang/host` |
 
 > ⚠ 包名就叫 **`luci-app-tailscale-community`**，immortalwrt/luci 里没有 `luci-app-tailscale`。

@@ -249,6 +249,53 @@ if [ "$ADD_GECOOSAC" = "true" ]; then
   done
 fi
 
+# ---------------------------------------------------------
+# Airoha EN7581 MT7916 NPU 固件包：修 host python3 依赖
+#
+# 上游（Enceka cma-pool，commit 2fb14749）新增
+# package/firmware/airoha-en7581-mt7916-npu-firmware，Build/Compile 用
+# $(STAGING_DIR_HOST)/bin/python3 跑三个二进制补丁脚本，但 Makefile 里
+# **没有** PKG_BUILD_DEPENDS:=python3/host。四个前提叠起来等于必然失败：
+#
+#   1. staging_dir/host/bin 里只有 tools/ 编出来的 host 工具；
+#   2. immortalwrt/immortalwrt 的 tools/ 82 个条目里没有 python3；
+#   3. 上游与本仓库的 configs/*.config 都是
+#      "# CONFIG_PACKAGE_python3 is not set"；
+#   4. python3/host 只有被 PKG_BUILD_DEPENDS 显式点名才会构建。
+#
+# → 干净 runner 上 Build/Compile 会以
+#   ".../staging_dir/host/bin/python3: No such file or directory" 硬失败。
+#
+# 三个脚本只 import argparse / hashlib / struct / pathlib，全是标准库，
+# 用 runner 自带的系统 python3 完全等价。本地已实测通过，且第三步脚本
+# 内写死的 ORDERED_SHA256 校验链对上了 —— 说明前两步的输出与上游预期
+# 逐字节一致，不是「能跑但结果不同」。
+#
+# 上游仓库没有任何 CI（Enceka/ponwrt 无 workflow run），这两个 commit 是
+# 2026-12-07 才提交的，大概率没在干净环境验证过，所以这里自己兜住。
+# ---------------------------------------------------------
+NPU_MK="package/firmware/airoha-en7581-mt7916-npu-firmware/Makefile"
+if [ -f "$NPU_MK" ]; then
+  if grep -q 'STAGING_DIR_HOST)/bin/python3' "$NPU_MK"; then
+    n=$(grep -c 'STAGING_DIR_HOST)/bin/python3' "$NPU_MK" || true)
+    sed -i 's|\$(STAGING_DIR_HOST)/bin/python3|python3|g' "$NPU_MK"
+    echo "✅ NPU 固件包：${n} 处 host python3 -> 系统 python3"
+  else
+    echo "ℹ NPU 固件包已不引用 \$(STAGING_DIR_HOST)/bin/python3（上游可能已修），跳过"
+  fi
+  # 默认三个子选项（TDMA_LENGTH_GUARD / PIPELINE_ORDER / TDMA_ENQUEUE_LOCK）
+  # 都是 y，缺了补丁就不会跑，固件装的是未修复的原始镜像 —— 这里确认一下。
+  for sym in AIROHA_MT7916_TDMA_LENGTH_GUARD AIROHA_MT7916_PIPELINE_ORDER AIROHA_MT7916_TDMA_ENQUEUE_LOCK; do
+    if grep -q "^config ${sym}" "$NPU_MK"; then
+      echo "   ${sym}: 存在于包定义（默认 y）"
+    else
+      echo "::warning::${sym} 不在 $NPU_MK 里，上游包结构可能变了"
+    fi
+  done
+else
+  echo "ℹ 未找到 $NPU_MK（源切回 pbs05 主线时正常，该包是 Enceka 分支新增），跳过"
+fi
+
 echo "=========================================="
 echo "diy-part1.sh 完成"
 echo "=========================================="

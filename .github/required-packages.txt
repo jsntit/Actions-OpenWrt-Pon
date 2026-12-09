@@ -49,6 +49,14 @@ gecoosac
 openssl-util
 coreutils-timeout
 
+# IPTV 菜单不在 immortalwrt/luci，也不在 ponwrt 源码树里 ——
+# 它在 pon_userspace feed（pbs05/openwrt-pon-userspace 的 luci-app-iptv/）。
+# feed 没拉到 / 改名 / 目录结构变了，defconfig 会静默剔除这两个符号，
+# 固件里就是没有「IPTV」菜单，且不报任何错。列进来才能提前发现。
+# 该包 LUCI_DEPENDS 只有 +luci-base +firewall4 +kmod-nft-bridge，无外部依赖。
+luci-app-iptv
+luci-i18n-iptv-zh-cn
+
 # for-zhangbin 用的是 feeds 原生 tailscale 生态之外的组合，这两个不该出现。
 # 真出现了说明 diy-part1.sh 的开关或 config 被误改。
 !tailscale

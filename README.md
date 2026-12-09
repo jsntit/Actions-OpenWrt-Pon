@@ -58,7 +58,7 @@
 
 | SoC | 机型（下拉里都选得到） |
 |---|---|
-| `an7581` | `fiberhome_hg5585f-ct` `fiberhome_hg5585f-cu`<br>`fiberhome_hg5585f-ct-usb-sfp` `fiberhome_hg5585f-cu-usb-sfp`<br>`fiberhome_hg5382a` `h3c_hm2004-du`<br>`nokia_xg-040g-md-ubi` `nokia_xg-040g-md-ubi-usb-sfp` `nokia_xg-040g-tf-ubi`<br>`nokia_valyrian` `gemtek_xg2010g` `gemtek_w1700k-ubi`<br>`unionman_ung00a` `znxt_zn504xg-d` `znxt_zn515xg-d`<br>`quantum_q1000k-ubi` `airoha_an7581-evb-multievb` |
+| `an7581` | `fiberhome_hg5585f-ct` `fiberhome_hg5585f-cu`<br>`fiberhome_hg5585f-ct-usb-sfp` `fiberhome_hg5585f-cu-usb-sfp`<br>`fiberhome_hg5382a` `fiberhome_an4475-g2` `h3c_hm2004-du`<br>`nokia_xg-040g-md-ubi` `nokia_xg-040g-md-ubi-usb-sfp` `nokia_xg-040g-tf-ubi`<br>`nokia_valyrian` `gemtek_xg2010g` `gemtek_w1700k-ubi`<br>`unionman_ung00a` `znxt_zn504xg-d` `znxt_zn515xg-d`<br>`quantum_q1000k-ubi` `airoha_an7581-evb-multievb` |
 | `an7583` | `nokia_xg-040g-mf` `nokia_xg-040g-mf-ubi`<br>`airoha_an7583-evb-multievb` |
 
 soc 与 profile 必须配套，填错会在「环境自检」这一步直接报错退出，不会跑到一半才失败。
@@ -72,7 +72,7 @@ soc 与 profile 必须配套，填错会在「环境自检」这一步直接报�
 | `.github/workflows/update-checker.yml` | 上游有新提交时自动触发构建（默认手动，取消注释 `schedule` 即开启） |
 | `.github/scripts/toolchain-fingerprint.sh` | **工具链指纹算法**，两个 workflow 共用（改这里，不要复制到 yml 里） |
 | `.github/actions/build-env/action.yml` | 编译环境准备（apt 依赖 + 时区 + `/workdir`），两个 workflow 共用 |
-| `configs/an7581.config` / `an7583.config` | 基础配置，取自 ponwrt 官方 `configs/`，编译时会收敛为单机型 |
+| `configs/an7581.config` / `an7583.config` | 基础配置，取自 ponwrt 官方 `configs/`，编译时会收敛为单机型（**值不完全照抄上游，见下文**） |
 | `configs/release.config` | 官方发布版的额外包（BBR / cake / tproxy / wireguard 等），自动叠加 |
 | `diy-part1.sh` | feeds update 之前跑：按开关拉取额外插件并修正 po 命名 |
 | `diy-part2.sh` | 配置加载之后跑：**只改时区**，其余全部保持上游（LAN / 主机名 / 主题都不动） |
@@ -91,6 +91,28 @@ soc 与 profile 必须配套，填错会在「环境自检」这一步直接报�
 | 主机名 | `OpenWrt` | 不动 |
 | 主题 | argon（ImmortalWrt luci feeds 自带） | 不动 |
 | 固件版本后缀 | 无 | 不加 |
+
+### 与上游 config 的关系
+
+`configs/*.config` 的骨架来自上游 `Enceka/ponwrt` 的 `configs/`，但**值是本地维护的，不是 sha 对齐**。截至 2026-12（源 `feature/qdma-cma-pool`）：
+
+| 维度 | an7581 | an7583 |
+|---|---|---|
+| 符号总数（上游 / 本地） | 7668 / 7670 | 7587 / 7592 |
+| 仅上游有 | 2（`fiberhome_an4475-g2` 两行，已同步） | 0 |
+| 仅本地有 | 4（`gecoosac` / `luci-app-gecoosac` / `luci-app-airoha-npu` / 其 zh-cn） | 5（同上 + `kmod-usb-xhci-mtk`） |
+| 值不同 | 41 | 36 |
+
+**值不同的 41 项应当全部保留本地值，不要「对齐」成上游的。** 构成：
+
+- **11 项上游是 `n`、本地是 `y`** —— 本分支的客制化：`frpc`、`zerotier`、`homeproxy`、`iptv`、`sing-box-tiny`、`openssl-util`、`coreutils-timeout`、`iwinfo` 及其 LuCI 包。
+- **30 项上游是 `m`、本地是 `y`** —— 全是设备驱动（`kmod-mac80211`、`kmod-mt7915e`、`wpad-openssl`、`kmod-usb3`、`block-mount`…）。上游走的是「`DEVICE_PACKAGES` + `PER_DEVICE_ROOTFS` 合并进 rootfs」那条路，所以敢写 `=m`；本仓库走「`=y` 内置」那条路。
+
+  照搬成 `=m` 的后果不是「少装一个包」那么温和：`kmod-*` 的 `=m` 会让 `make defconfig` 把它保持在模块态，而「校验关键包」步骤是 `grep "^CONFIG_PACKAGE_<p>=y"`，命中不到就直接 `exit 1`，构建在 defconfig 之后、编译之前失败。即使绕过这一步，`include/image.mk` 里 `merge_packages` 只在 `ifdef TARGET_PER_DEVICE_ROOTFS` 时生效，一旦链路走偏，`defconfig` 不报错、固件里就是没有驱动。
+
+- `configs/release.config` 是本仓库上游的严格超集：11 项完全一致，额外多 `luci-app-iptv` + `luci-i18n-iptv-zh-cn`。
+
+**同步来的只有一样**：`fiberhome_an4475-g2`（Enceka 分支新增机型，pbs05 主线没有）。它在 CI 里其实是惰性的——workflow 会 `sed` 掉 `.config` 里所有 `CONFIG_TARGET_DEVICE_*` 再按下拉框重写；加它是为了本地直接 `make defconfig` 时配置仍然完整。选它时源必须是 Enceka，选 pbs05 会在 defconfig 之后被「设备没被选中」那步拦下。
 
 ### 关于默认 LAN 地址
 

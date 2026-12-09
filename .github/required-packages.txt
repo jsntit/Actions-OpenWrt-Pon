@@ -10,6 +10,27 @@
 #
 # for-zhangbin = frpc + zerotier + homeproxy + gecoosac(集客AC)
 #                + airoha-npu（状态页，三分支都有）
+#
+# ---------------------------------------------------------------
+# ⚠ 不要照抄上游 configs/*.config
+#
+# Enceka/ponwrt 的 configs/an7581.config 把下面这批设备驱动全写成 =m：
+#   kmod-mac80211 kmod-cfg80211 kmod-mt76-core kmod-mt7915e
+#   kmod-mt7916-firmware wpad-openssl hostapd-common wireless-regdb
+#   kmod-usb3 kmod-usb-core kmod-usb-xhci-hcd kmod-usb-storage
+#   kmod-usb-storage-uas kmod-scsi-core block-mount kmod-airoha-en7572
+#   kmod-phy-airoha-en8811h …
+# 上游敢这么写，是因为它整套 image/*.mk 连同自己的 release.yml 都按
+# 「DEVICE_PACKAGES + PER_DEVICE_ROOTFS 合并」这条路走。
+# 本仓库的 configs/*.config 是「=y 内置」路线（对应 .config 里
+# MULTI_PROFILE=y + PER_DEVICE_ROOTFS=y 但那只是让 DEVICE_PACKAGES 生效，
+# 真正保证驱动在固件里的是 =y）。
+#
+# 直接 sha 对齐的后果：本文件下面列的包会被 defconfig 抹成 =m，
+# 「校验关键包」步骤 grep 不到 ^CONFIG_PACKAGE_<p>=y，直接 exit 1。
+# 2026-12 这次对齐的结论：**值差异 41 项一律保留本地值**，只同步
+# 上游新增的机型符号（fiberhome_an4475-g2）。详见 README「与上游 config 的关系」。
+# ---------------------------------------------------------------
 
 luci-app-airoha-npu
 luci-app-frpc

@@ -2,36 +2,40 @@
 
 用 GitHub Actions 编译 **PonWrt** 的 Airoha AN758x 平台固件。
 
-本仓库默认源为 **`Enceka/ponwrt` 的 `feature/qdma-cma-pool` 分支**（带 MT7916 NPU 固件，适配 H3C HM2004 等机型）；也可在 Run workflow 时切到官方上游 `pbs05/ponwrt` 或自有镜像 `fork`。
+本分支 `for-zhangbin-enceka` 的固件由 **`PonWrt Builder (Enceka)`** 编译，源固定为 **`Enceka/ponwrt` 的 `feature/qdma-cma-pool` 分支**（带 MT7916 NPU 固件、QDMA CMA 池，适配 H3C HM2004、FiberHome AN4475-G2 等机型）。
 
 源码、feeds、机型定义全部来自所选上游，本仓库只负责「选机型 → 拉插件 → 编译 → 发 Release」。
 
-一共两个 workflow，各管一件事：
+一共三个 workflow，各管一件事：
 
 | Workflow | 干什么 | 什么时候用 |
 |---|---|---|
 | **Toolchain Builder** | 只编工具链（约 20~40 分钟），结果存进缓存 | 上游升了 GCC / 改了 `toolchain/`，或者想提前把工具链准备好 |
-| **PonWrt Builder** | 编固件并发布 Release | 平时编固件都走这个 |
+| **PonWrt Builder** | 编固件并发布 Release（源为 `pbs05/ponwrt`） | 编官方主线固件 |
+| **PonWrt Builder (Enceka)** | 编固件并发布 Release（源固定 `Enceka/ponwrt`） | **本分支平时编固件用这个** |
 
 工具链编一次可以一直复用，固件构建会自动跳过那一段。两者通过**工具链指纹**对上同一份缓存。
 
 ## 快速开始
 
 > **先选分支**：`main` 是干净基线（不带额外插件）；日常编固件请切到对应分支 ——
-> `for-zhangbin`（frpc + zerotier + homeproxy + 集客 AC）或 `for-maym`（homeproxy + tailscale）。
+> `for-zhangbin`（frpc + zerotier + homeproxy + 集客 AC）、`for-maym`（homeproxy + tailscale）
+> 或 `for-zhangbin-enceka`（同上 + IPTV + Enceka 分支的 NPU/CMA 特性）。
 > 详见下方「[分支与各分支的插件](#分支与各分支的插件)」。
 >
-> ⚠ 两个插件分支上跑 Toolchain Builder 编出的工具链缓存**只有该分支能用**。
-> 想让两个分支共用一份工具链，请先在 `main` 上跑一次。
+> ⚠ 插件分支上跑 Toolchain Builder 编出的工具链缓存**只有该分支能用**。
+> 想让各分支共用一份工具链，请先在 `main` 上跑一次。
+>
+> ⚠ `PonWrt Builder (Enceka)` **只在 `main` 的 Actions 列表里显示**，但它会自动 checkout
+> `for-zhangbin-enceka` 分支的配置，所以直接在 `main` 上点它就能编，不用切分支。
 
 ### 平时编固件
 
-1. 打开仓库的 **Actions** 页面，左侧选 **PonWrt Builder**
+1. 打开仓库的 **Actions** 页面，左侧选 **PonWrt Builder (Enceka)**
 2. 点 **Run workflow**，填/选这几项：
-   - **source**：`Enceka/ponwrt`（默认）、`pbs05/ponwrt`（官方上游）或 `fork`（你自己的 ponwrt 镜像）
-   - **branch**：源码分支，默认 `feature/qdma-cma-pool`（源选 pbs05 时请改回 `master`）
+   - **branch**：`Enceka/ponwrt` 的分支，默认 `feature/qdma-cma-pool`（带 NPU 固件与 CMA 池）
    - **soc**：`an7581` 或 `an7583`
-   - **profile**：**下拉选机型**，全部 20 个机型都在里面；选 `all` = 该 SoC 全部机型
+   - **profile**：**下拉选机型**，全部 21 个机型都在里面；选 `all` = 该 SoC 全部机型
    - **profile_custom**：一般留空。需要临时编一个下拉里没有的机型时才填，
      **填了会覆盖上面的选择**
    - **config_file**：`auto` 表示按机型自动挑配置（一般不用改）
@@ -161,6 +165,7 @@ sed -i 's|^# CONFIG_PACKAGE_luci-app-xxx is not set|CONFIG_PACKAGE_luci-app-xxx=
 | `main` | 无（只有 `luci-app-airoha-npu`） | 基线 / 干净版 |
 | `for-zhangbin` | `luci-app-frpc` + `luci-app-zerotier` + `luci-app-homeproxy` + `luci-app-gecoosac` | 内网穿透 + 组网 + 代理 + 集客 AC |
 | `for-maym` | `luci-app-homeproxy` + `luci-app-tailscale-community` | 代理 + Tailscale 组网 |
+| `for-zhangbin-enceka` | 同 `for-zhangbin`，另加 `luci-app-iptv` | 编 **Enceka/ponwrt**（NPU 固件 + QDMA CMA 池），用 `PonWrt Builder (Enceka)` |
 
 各插件的依赖与来源（`configs/an7581.config`、`configs/an7583.config`、`.config` 三份同步改）：
 

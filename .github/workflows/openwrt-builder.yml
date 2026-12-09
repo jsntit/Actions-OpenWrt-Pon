@@ -16,16 +16,15 @@ on:
       source:
         description: '编译源码仓库'
         required: true
-        default: 'Enceka/ponwrt'
+        default: 'pbs05/ponwrt'
         type: choice
         options:
-          - Enceka/ponwrt
           - pbs05/ponwrt
           - fork
       branch:
         description: 'ponwrt 源码分支'
         required: true
-        default: 'feature/qdma-cma-pool'
+        default: 'master'
       soc:
         description: 'SoC 平台'
         required: true
@@ -46,7 +45,6 @@ on:
           - fiberhome_hg5585f-ct-usb-sfp
           - fiberhome_hg5585f-cu-usb-sfp
           - fiberhome_hg5382a
-          - fiberhome_an4475-g2
           - h3c_hm2004-du
           - nokia_xg-040g-md-ubi
           - nokia_xg-040g-md-ubi-usb-sfp
@@ -93,18 +91,13 @@ on:
 # =========================================================
 # 机型表（与上面 profile 下拉的 options 一一对应，改机型时两处一起改）
 #
-#   an7581（18 个）:
+#   an7581（17 个）:
 #     airoha_an7581-evb-multievb   gemtek_w1700k-ubi       gemtek_xg2010g
 #     nokia_valyrian               fiberhome_hg5382a      fiberhome_hg5585f-ct
 #     fiberhome_hg5585f-cu         fiberhome_hg5585f-ct-usb-sfp
-#     fiberhome_hg5585f-cu-usb-sfp fiberhome_an4475-g2    znxt_zn515xg-d
-#     znxt_zn504xg-d               unionman_ung00a        h3c_hm2004-du
-#     nokia_xg-040g-md-ubi         nokia_xg-040g-md-ubi-usb-sfp
-#     quantum_q1000k-ubi           nokia_xg-040g-tf-ubi
-#
-#   fiberhome_an4475-g2 是 Enceka 分支（feature/qdma-cma-pool）新增的机型，
-#   pbs05 主线没有。源选 pbs05 时选它会在 defconfig 之后被
-#   「设备没被选中」那步拦下（不是静默跳过），换回 Enceka 源即可。
+#     fiberhome_hg5585f-cu-usb-sfp znxt_zn515xg-d         znxt_zn504xg-d
+#     unionman_ung00a              h3c_hm2004-du          nokia_xg-040g-md-ubi
+#     nokia_xg-040g-md-ubi-usb-sfp quantum_q1000k-ubi     nokia_xg-040g-tf-ubi
 #
 #   an7583（3 个）:
 #     airoha_an7583-evb-multievb   nokia_xg-040g-mf       nokia_xg-040g-mf-ubi
@@ -117,11 +110,10 @@ on:
 
 env:
   BUILD_ROOT: /workdir
-  # 默认源：Enceka/ponwrt 的 feature/qdma-cma-pool（带 MT7916 NPU 固件，适配 HM2004 等）
-  # pbs05/ponwrt 为官方上游；fork 指你自己的 ponwrt 镜像
-  SOURCE: ${{ github.event.inputs.source || 'Enceka/ponwrt' }}
-  REPO_URL: ${{ github.event.inputs.source == 'pbs05/ponwrt' && 'https://github.com/pbs05/ponwrt' || (github.event.inputs.source == 'fork' && 'https://github.com/jsntit/ponwrt' || 'https://github.com/Enceka/ponwrt') }}
-  REPO_BRANCH: ${{ github.event.inputs.branch || 'feature/qdma-cma-pool' }}
+  # fork 选项指你自己的镜像；上游走 pbs05/ponwrt
+  SOURCE: ${{ github.event.inputs.source || 'pbs05/ponwrt' }}
+  REPO_URL: ${{ github.event.inputs.source == 'fork' && 'https://github.com/jsntit/ponwrt' || 'https://github.com/pbs05/ponwrt' }}
+  REPO_BRANCH: ${{ github.event.inputs.branch || 'master' }}
 
   FEEDS_CONF: ''
   CONFIG_FILE: .config
@@ -172,7 +164,7 @@ jobs:
         echo "=========================================="
         # 机型必须属于所选 SoC，否则后面 defconfig 会静默剔除 TARGET_DEVICE
         case "${SOC}" in
-          an7581) ALLOWED="airoha_an7581-evb-multievb gemtek_w1700k-ubi gemtek_xg2010g nokia_valyrian fiberhome_hg5382a fiberhome_an4475-g2 fiberhome_hg5585f-ct fiberhome_hg5585f-cu fiberhome_hg5585f-ct-usb-sfp fiberhome_hg5585f-cu-usb-sfp znxt_zn515xg-d znxt_zn504xg-d unionman_ung00a h3c_hm2004-du nokia_xg-040g-md-ubi nokia_xg-040g-md-ubi-usb-sfp quantum_q1000k-ubi nokia_xg-040g-tf-ubi all" ;;
+          an7581) ALLOWED="airoha_an7581-evb-multievb gemtek_w1700k-ubi gemtek_xg2010g nokia_valyrian fiberhome_hg5382a fiberhome_hg5585f-ct fiberhome_hg5585f-cu fiberhome_hg5585f-ct-usb-sfp fiberhome_hg5585f-cu-usb-sfp znxt_zn515xg-d znxt_zn504xg-d unionman_ung00a h3c_hm2004-du nokia_xg-040g-md-ubi nokia_xg-040g-md-ubi-usb-sfp quantum_q1000k-ubi nokia_xg-040g-tf-ubi all" ;;
           an7583) ALLOWED="airoha_an7583-evb-multievb nokia_xg-040g-mf nokia_xg-040g-mf-ubi all" ;;
           *) echo "::error::未知 SoC: ${SOC}（只支持 an7581 / an7583）"; exit 1 ;;
         esac

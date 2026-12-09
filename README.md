@@ -1,8 +1,10 @@
 # Actions-OpenWrt-Pon
 
-用 GitHub Actions 编译 **PonWrt**（`pbs05/ponwrt`）的 Airoha AN758x 平台固件。
+用 GitHub Actions 编译 **PonWrt** 的 Airoha AN758x 平台固件。
 
-源码、feeds、机型定义全部来自上游 `pbs05/ponwrt`，本仓库只负责「选机型 → 拉插件 → 编译 → 发 Release」。
+本仓库默认源为 **`Enceka/ponwrt` 的 `feature/qdma-cma-pool` 分支**（带 MT7916 NPU 固件，适配 H3C HM2004 等机型）；也可在 Run workflow 时切到官方上游 `pbs05/ponwrt` 或自有镜像 `fork`。
+
+源码、feeds、机型定义全部来自所选上游，本仓库只负责「选机型 → 拉插件 → 编译 → 发 Release」。
 
 一共两个 workflow，各管一件事：
 
@@ -26,8 +28,8 @@
 
 1. 打开仓库的 **Actions** 页面，左侧选 **PonWrt Builder**
 2. 点 **Run workflow**，填/选这几项：
-   - **source**：`pbs05/ponwrt`（上游）或 `fork`（你自己的 ponwrt 镜像）
-   - **branch**：源码分支，默认 `master`
+   - **source**：`Enceka/ponwrt`（默认）、`pbs05/ponwrt`（官方上游）或 `fork`（你自己的 ponwrt 镜像）
+   - **branch**：源码分支，默认 `feature/qdma-cma-pool`（源选 pbs05 时请改回 `master`）
    - **soc**：`an7581` 或 `an7583`
    - **profile**：**下拉选机型**，全部 20 个机型都在里面；选 `all` = 该 SoC 全部机型
    - **profile_custom**：一般留空。需要临时编一个下拉里没有的机型时才填，
@@ -255,7 +257,8 @@ GitHub 的 cache 是**仓库级共享**的，不同 workflow 之间能直接读�
 
 ## 致谢
 
-- [pbs05/ponwrt](https://github.com/pbs05/ponwrt) —— 源码与机型定义
+- [Enceka/ponwrt](https://github.com/Enceka/ponwrt) —— 默认源码（feature/qdma-cma-pool，含 MT7916 NPU 固件）
+- [pbs05/ponwrt](https://github.com/pbs05/ponwrt) —— 源码与机型定义（官方上游）
 - [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenWrt) —— workflow 模板
 - [luanmuc/luci-app-airoha-npu](https://github.com/luanmuc/luci-app-airoha-npu) —— Airoha 状态页
 

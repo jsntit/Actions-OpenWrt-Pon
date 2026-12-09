@@ -286,7 +286,9 @@ if [ -f "$NPU_MK" ]; then
   # 默认三个子选项（TDMA_LENGTH_GUARD / PIPELINE_ORDER / TDMA_ENQUEUE_LOCK）
   # 都是 y，缺了补丁就不会跑，固件装的是未修复的原始镜像 —— 这里确认一下。
   for sym in AIROHA_MT7916_TDMA_LENGTH_GUARD AIROHA_MT7916_PIPELINE_ORDER AIROHA_MT7916_TDMA_ENQUEUE_LOCK; do
-    if grep -q "^config ${sym}" "$NPU_MK"; then
+    # Makefile 里是 define Package/.../config 块内的 tab 缩进行（\tconfig XXX），
+    # 不能用 ^config 去匹配行首 —— 那是 2026-12-09 首次构建时三条虚警的原因。
+    if grep -qE "^[[:space:]]*config[[:space:]]+${sym}\b" "$NPU_MK"; then
       echo "   ${sym}: 存在于包定义（默认 y）"
     else
       echo "::warning::${sym} 不在 $NPU_MK 里，上游包结构可能变了"

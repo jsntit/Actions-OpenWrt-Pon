@@ -20,7 +20,13 @@
 name: PonWrt Builder (Enceka)
 
 on:
-  repository_dispatch:
+  # 刻意不监听 repository_dispatch。
+  #
+  # update-checker.yml 本身就不发 dispatch（只提醒，不自动构建），所以手动触发
+  # 是唯一入口。但万一将来有外部 dispatch 打进来，本文件会和
+  # openwrt-builder.yml 同时开跑：两个都发 release，而 openwrt-builder.yml 的
+  # Remove old Releases 不筛选 tag 前缀（只留最新 3 个），会把这里发的
+  # enceka-* release 删掉。与其靠约定，不如直接不监听。
   workflow_dispatch:
     inputs:
       branch:

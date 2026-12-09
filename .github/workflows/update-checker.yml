@@ -13,9 +13,9 @@
 name: Update Checker
 
 env:
-  # 跟随 pbs05/ponwrt 上游；有新的提交时只发提醒，不自动触发构建
-  REPO_URL: https://github.com/pbs05/ponwrt
-  REPO_BRANCH: master
+  # 跟随 Enceka/ponwrt 的 feature/qdma-cma-pool；有新的提交时只发提醒，不自动触发构建
+  REPO_URL: https://github.com/Enceka/ponwrt
+  REPO_BRANCH: feature/qdma-cma-pool
 
 on:
   workflow_dispatch:

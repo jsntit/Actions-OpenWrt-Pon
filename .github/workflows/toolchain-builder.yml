@@ -23,15 +23,16 @@ on:
       source:
         description: '编译源码仓库'
         required: true
-        default: 'pbs05/ponwrt'
+        default: 'Enceka/ponwrt'
         type: choice
         options:
+          - Enceka/ponwrt
           - pbs05/ponwrt
           - fork
       branch:
         description: 'ponwrt 源码分支'
         required: true
-        default: 'master'
+        default: 'feature/qdma-cma-pool'
       soc:
         description: '用哪个 SoC 的官方配置（工具链与机型无关，选哪个结果都一样）'
         required: true
@@ -55,9 +56,9 @@ permissions:
   contents: read
 
 env:
-  # fork 选项指你自己的 ponwrt 镜像
-  REPO_URL: ${{ github.event.inputs.source == 'fork' && 'https://github.com/jsntit/ponwrt' || 'https://github.com/pbs05/ponwrt' }}
-  REPO_BRANCH: ${{ github.event.inputs.branch || 'master' }}
+  # fork 选项指你自己的 ponwrt 镜像；默认走 Enceka/ponwrt 的 feature/qdma-cma-pool
+  REPO_URL: ${{ github.event.inputs.source == 'pbs05/ponwrt' && 'https://github.com/pbs05/ponwrt' || (github.event.inputs.source == 'fork' && 'https://github.com/jsntit/ponwrt' || 'https://github.com/Enceka/ponwrt') }}
+  REPO_BRANCH: ${{ github.event.inputs.branch || 'feature/qdma-cma-pool' }}
   SOC: ${{ github.event.inputs.soc || 'an7581' }}
   FORCE_REBUILD: ${{ github.event.inputs.force_rebuild || 'false' }}
   TZ: Asia/Shanghai

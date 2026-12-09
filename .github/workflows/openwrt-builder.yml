@@ -16,15 +16,16 @@ on:
       source:
         description: '编译源码仓库'
         required: true
-        default: 'pbs05/ponwrt'
+        default: 'Enceka/ponwrt'
         type: choice
         options:
+          - Enceka/ponwrt
           - pbs05/ponwrt
           - fork
       branch:
         description: 'ponwrt 源码分支'
         required: true
-        default: 'master'
+        default: 'feature/qdma-cma-pool'
       soc:
         description: 'SoC 平台'
         required: true
@@ -110,10 +111,11 @@ on:
 
 env:
   BUILD_ROOT: /workdir
-  # fork 选项指你自己的镜像；上游走 pbs05/ponwrt
-  SOURCE: ${{ github.event.inputs.source || 'pbs05/ponwrt' }}
-  REPO_URL: ${{ github.event.inputs.source == 'fork' && 'https://github.com/jsntit/ponwrt' || 'https://github.com/pbs05/ponwrt' }}
-  REPO_BRANCH: ${{ github.event.inputs.branch || 'master' }}
+  # 默认源：Enceka/ponwrt 的 feature/qdma-cma-pool（带 MT7916 NPU 固件，适配 HM2004 等）
+  # pbs05/ponwrt 为官方上游；fork 指你自己的 ponwrt 镜像
+  SOURCE: ${{ github.event.inputs.source || 'Enceka/ponwrt' }}
+  REPO_URL: ${{ github.event.inputs.source == 'pbs05/ponwrt' && 'https://github.com/pbs05/ponwrt' || (github.event.inputs.source == 'fork' && 'https://github.com/jsntit/ponwrt' || 'https://github.com/Enceka/ponwrt') }}
+  REPO_BRANCH: ${{ github.event.inputs.branch || 'feature/qdma-cma-pool' }}
 
   FEEDS_CONF: ''
   CONFIG_FILE: .config

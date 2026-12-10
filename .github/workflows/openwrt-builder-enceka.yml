@@ -25,8 +25,8 @@ on:
   # update-checker.yml 本身就不发 dispatch（只提醒，不自动构建），所以手动触发
   # 是唯一入口。但万一将来有外部 dispatch 打进来，本文件会和
   # openwrt-builder.yml 同时开跑：两个都发 release，而 openwrt-builder.yml 的
-  # Remove old Releases 不筛选 tag 前缀（只留最新 3 个），会把这里发的
-  # enceka-* release 删掉。与其靠约定，不如直接不监听。
+  # Remove old Releases 会按前缀精确隔离（各自只留最新 5 个），理论上不会
+  # 误删。但两个 builder 同时跑仍会浪费 runner 分钟，所以还是不监听。
   workflow_dispatch:
     inputs:
       branch:
@@ -845,7 +845,7 @@ jobs:
       if: env.UPLOAD_RELEASE == 'true' && !cancelled()
       run: |
         # 加 enceka- 前缀：与 openwrt-builder.yml 发的 release 隔离开，
-        # 否则下面「只留最新 3 个」的清理会互相删对方的 release。
+        # 两个 workflow 各按前缀清理、各留最新 5 个，互不删对方的 release。
         echo "release_tag=enceka-$(date +"%Y.%m.%d-%H%M")" >> "$GITHUB_OUTPUT"
         {
           echo "PonWrt ${SOC} / ${PROFILE}"
@@ -877,7 +877,7 @@ jobs:
     # 原来用 dev-drprasad/delete-older-releases@master，但它的 action.yml
     # 至今还是 `using: node20` → 每次发版都吃一条 Node 20 弃用警告。
     # 上游长期没跟进，改成 runner 自带的 gh CLI，行为等价：
-    #   keep_latest: 3  → 只留最新 3 个
+    #   keep_latest: 5  → 只留最新 5 个（enceka- 前缀）
     #   delete_tags: true → --cleanup-tag 连 tag 一起删
     - name: Remove old Releases
       if: env.UPLOAD_RELEASE == 'true' && !cancelled()
@@ -890,7 +890,7 @@ jobs:
         # 在 bash -e 下整条返回 1 会直接杀脚本，必须写成 if。
         gh release list --limit 100 --json tagName,createdAt \
           --jq '[.[] | select(.tagName | startswith("enceka-"))]
-                | sort_by(.createdAt) | reverse | .[3:] | .[].tagName' > /tmp/old-tags.txt
+                | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' > /tmp/old-tags.txt
         while IFS= read -r tag; do
           if [ -z "$tag" ]; then
             continue

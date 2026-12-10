@@ -897,8 +897,8 @@ jobs:
         gh release list --limit 100
         # 落文件再 while read：管道会进子 shell；且 `[ -z "$x" ] && continue`
         # 在 bash -e 下整条返回 1 会直接杀脚本，必须写成 if。
+        # 只清理非 enceka- 前缀（enceka- 由 openwrt-builder-enceka.yml 管），两边互不删对方的
         gh release list --limit 100 --json tagName,createdAt \
-          # 只清理非 enceka- 前缀（enceka- 由 openwrt-builder-enceka.yml 管），两边互不删对方的
           --jq '[.[] | select(.tagName | startswith("enceka-") | not)]
                 | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' > /tmp/old-tags.txt
         while IFS= read -r tag; do

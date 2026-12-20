@@ -16,6 +16,10 @@ luci-app-frpc
 luci-app-zerotier
 luci-app-homeproxy
 
+# KMS 激活服务器（vlmcsd）
+luci-app-vlmcsd
+vlmcsd
+
 # rtp2httpd（图 machines 服务菜单里的 RTSP 转 HTTP 服务）
 luci-app-rtp2httpd
 rtp2httpd

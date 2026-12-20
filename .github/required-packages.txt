@@ -12,6 +12,10 @@
 
 luci-app-airoha-npu
 luci-app-homeproxy
+
+# rtp2httpd（图 machines 服务菜单里的 RTSP 转 HTTP 服务）
+luci-app-rtp2httpd
+rtp2httpd
 sing-box-tiny
 !sing-box
 

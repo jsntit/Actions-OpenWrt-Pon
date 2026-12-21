@@ -851,7 +851,7 @@ jobs:
       uses: Mattraks/delete-workflow-runs@main
       with:
         retain_days: 0
-        keep_minimum_runs: 2
+        keep_minimum_runs: 6
 
     # 原来用 dev-drprasad/delete-older-releases@master，但它的 action.yml
     # 至今还是 `using: node20` → 每次发版都吃一条 Node 20 弃用警告。

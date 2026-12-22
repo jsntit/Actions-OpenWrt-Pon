@@ -57,6 +57,11 @@ done
 BUILDER=$(head -1 toolchain/build_version 2>/dev/null | tr -d '[:space:]')
 BUILDER=${BUILDER:-0}
 
+# feeds/packages 的 rust/Makefile 决定 rustc/cargo 版本；纳入指纹，
+# 防止 Rust 升级后命中旧的工具链缓存（取不到时退化为 0，不阻断构建）。
+RUSTV=$(grep -m1 '^PKG_VERSION:=' feeds/packages/lang/rust/Makefile 2>/dev/null | sed 's/.*:=//' | tr -d '[:space:]')
+RUSTV=${RUSTV:-0}
+
 # ---------------------------------------------------------------
 # 2) toolchain/ 目录内容指纹
 #
@@ -86,12 +91,12 @@ fi
 #    —— 实测 an7581 / an7583 两个官方 config defconfig 后的
 #       GCC/BINUTILS/LIBC/SUFFIX 完全一致。
 # ---------------------------------------------------------------
-FPRINT="${GCCV}-${BINV}-${LIBC}-${BUILDER}-${TREE_HASH}"
+FPRINT="${GCCV}-${BINV}-${LIBC}-${RUSTV}-${BUILDER}-${TREE_HASH}"
 
 ARCH=$(get_cfg ARCH)
 CPU=$(get_cfg CPU_TYPE)
 
-echo "gcc=${GCCV} binutils=${BINV} libc=${LIBC} build_version=${BUILDER}"
+echo "gcc=${GCCV} binutils=${BINV} libc=${LIBC} rust=${RUSTV} build_version=${BUILDER}"
 echo "toolchain 目录哈希=${TREE_HASH}"
 echo "工具链目录名=toolchain-${ARCH}_${CPU}_gcc-${GCCV}_${LIBC}"
 echo "指纹=${FPRINT}"

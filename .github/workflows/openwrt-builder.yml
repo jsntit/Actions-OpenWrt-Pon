@@ -132,8 +132,6 @@ env:
   REUSE_TOOLCHAIN: ${{ github.event.inputs.reuse_toolchain || 'true' }}
 
   TZ: Asia/Shanghai
-  # 限制 sccache 体积，避免把仓库 10 GB Actions 缓存配额撑爆
-  SCCACHE_CACHE_SIZE: 1G
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 
@@ -574,13 +572,12 @@ jobs:
       # （main 已迁到 v6 的 ESM 实现，引用会漂移、不可复现）。
       uses: actions/cache/restore@v5
       with:
-        # 六块一起存（v4 增加 hostpkg 与 .sccache）：
+        # 五块一起存（v4 增加 hostpkg）：
         #   staging_dir/host      ← tools 装出来的宿主工具（ccache/gcc 包装等）
         #   staging_dir/toolchain-* ← 交叉工具链产物 + stamp
         #   build_dir/toolchain-*  ← 工具链编译目录（含 .built 戳记）
         #   build_dir/host         ← tools 编译目录（含 .built 戳记）★ v2 新增
-        #   staging_dir/hostpkg   ← rustc/cargo/sccache 宿主工具安装目录 ★ v4 新增
-        #   .sccache              ← Rust 编译中间产物（需 CONFIG_RUST_SCCACHE=y）★ v4 新增
+        #   staging_dir/hostpkg   ← rustc/cargo 宿主工具安装目录 ★ v4 新增
         #
         # 为什么必须带 build_dir/host：tools 的「已编译」判定只看
         # build_dir/host/<pkg>/.built。只恢复 staging_dir/host 而没有戳记，
@@ -595,7 +592,6 @@ jobs:
           /workdir/openwrt/staging_dir/toolchain-*
           /workdir/openwrt/build_dir/toolchain-*
           /workdir/openwrt/build_dir/host
-          /workdir/openwrt/.sccache
         key: toolchain-v4-${{ steps.tc.outputs.fingerprint }}
         # 兜底顺序 v2 → v1：
         #   v2 = 内容齐（含 build_dir/host），但戳记只推到「现在」→ 命中后仍会重编
@@ -822,16 +818,16 @@ jobs:
         && steps.tc.outcome == 'success'
         && steps.tc.outputs.fingerprint != ''
         && steps.tc_cache.outputs.cache-hit != 'true'
+        && steps.compile.outcome == 'success'
       uses: actions/cache/save@v5
       with:
-        # 与 restore 的 path / key 必须逐项一致（含 build_dir/host、staging_dir/hostpkg、.sccache）
+        # 与 restore 的 path / key 必须逐项一致（含 build_dir/host、staging_dir/hostpkg）
         path: |
           /workdir/openwrt/staging_dir/host
           /workdir/openwrt/staging_dir/hostpkg
           /workdir/openwrt/staging_dir/toolchain-*
           /workdir/openwrt/build_dir/toolchain-*
           /workdir/openwrt/build_dir/host
-          /workdir/openwrt/.sccache
         key: toolchain-v4-${{ steps.tc.outputs.fingerprint }}
 
     - name: Check space usage

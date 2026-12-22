@@ -132,6 +132,8 @@ env:
   REUSE_TOOLCHAIN: ${{ github.event.inputs.reuse_toolchain || 'true' }}
 
   TZ: Asia/Shanghai
+  # 限制 sccache 体积，避免把仓库 10 GB Actions 缓存配额撑爆
+  SCCACHE_CACHE_SIZE: 1G
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 
@@ -542,11 +544,13 @@ jobs:
       # （main 已迁到 v6 的 ESM 实现，引用会漂移、不可复现）。
       uses: actions/cache/restore@v5
       with:
-        # 四块一起存：
+        # 六块一起存（v4 增加 hostpkg 与 .sccache）：
         #   staging_dir/host      ← tools 装出来的宿主工具（ccache/gcc 包装等）
         #   staging_dir/toolchain-* ← 交叉工具链产物 + stamp
         #   build_dir/toolchain-*  ← 工具链编译目录（含 .built 戳记）
         #   build_dir/host         ← tools 编译目录（含 .built 戳记）★ v2 新增
+        #   staging_dir/hostpkg   ← rustc/cargo/sccache 宿主工具安装目录 ★ v4 新增
+        #   .sccache              ← Rust 编译中间产物（需 CONFIG_RUST_SCCACHE=y）★ v4 新增
         #
         # 为什么必须带 build_dir/host：tools 的「已编译」判定只看
         # build_dir/host/<pkg>/.built。只恢复 staging_dir/host 而没有戳记，
@@ -557,10 +561,12 @@ jobs:
         # 「工具链缓存命中」其实是假的，白烧 46 分钟。
         path: |
           /workdir/openwrt/staging_dir/host
+          /workdir/openwrt/staging_dir/hostpkg
           /workdir/openwrt/staging_dir/toolchain-*
           /workdir/openwrt/build_dir/toolchain-*
           /workdir/openwrt/build_dir/host
-        key: toolchain-v3-${{ steps.tc.outputs.fingerprint }}
+          /workdir/openwrt/.sccache
+        key: toolchain-v4-${{ steps.tc.outputs.fingerprint }}
         # 兜底顺序 v2 → v1：
         #   v2 = 内容齐（含 build_dir/host），但戳记只推到「现在」→ 命中后仍会重编
         #   v1 = 只有 staging_dir，连 build_dir/host 都没有
@@ -568,6 +574,8 @@ jobs:
         # 所以「前缀命中 v2」这一次不会重编，编完直接存成 v3；
         # 之后三个分支都精确命中 v3，不再有任何前缀命中。
         restore-keys: |
+          toolchain-base-v4-${{ steps.tc.outputs.fingerprint }}
+          toolchain-v3-${{ steps.tc.outputs.fingerprint }}
           toolchain-v2-${{ steps.tc.outputs.fingerprint }}
           toolchain-${{ steps.tc.outputs.fingerprint }}
 
@@ -604,7 +612,7 @@ jobs:
       if: env.REUSE_TOOLCHAIN == 'true' && steps.tc_cache.outputs.cache-matched-key != ''
       run: |
         cd /workdir/openwrt
-        DIRS="staging_dir/host build_dir/host"
+        DIRS="staging_dir/host staging_dir/hostpkg build_dir/host"
         for d in staging_dir/toolchain-* build_dir/toolchain-*; do [ -d "$d" ] && DIRS="$DIRS $d"; done
 
         FUT=$(date -d 'now + 6 hours' '+%Y-%m-%d %H:%M:%S')
@@ -644,7 +652,7 @@ jobs:
 
     - name: 工具链复用结果
       run: |
-        KEY="toolchain-v3-${{ steps.tc.outputs.fingerprint }}"
+        KEY="toolchain-v4-${{ steps.tc.outputs.fingerprint }}"
         MATCHED="${{ steps.tc_cache.outputs.cache-matched-key }}"
         HIT="${{ steps.tc_cache.outputs.cache-hit }}"
         TOOLS_STAMP=$(ls /workdir/openwrt/staging_dir/host/stamp/.tools_compile_* 2>/dev/null | wc -l)
@@ -786,13 +794,15 @@ jobs:
         && steps.tc_cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v5
       with:
-        # 与 restore 的 path / key 必须逐项一致（含 build_dir/host）
+        # 与 restore 的 path / key 必须逐项一致（含 build_dir/host、staging_dir/hostpkg、.sccache）
         path: |
           /workdir/openwrt/staging_dir/host
+          /workdir/openwrt/staging_dir/hostpkg
           /workdir/openwrt/staging_dir/toolchain-*
           /workdir/openwrt/build_dir/toolchain-*
           /workdir/openwrt/build_dir/host
-        key: toolchain-v3-${{ steps.tc.outputs.fingerprint }}
+          /workdir/openwrt/.sccache
+        key: toolchain-v4-${{ steps.tc.outputs.fingerprint }}
 
     - name: Check space usage
       if: (!cancelled())

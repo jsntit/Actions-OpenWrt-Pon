@@ -189,7 +189,6 @@ jobs:
           /workdir/openwrt/staging_dir/toolchain-*
           /workdir/openwrt/build_dir/toolchain-*
           /workdir/openwrt/build_dir/host
-          /workdir/openwrt/.sccache
         key: toolchain-base-v4-${{ steps.tc.outputs.fingerprint }}
         # v2（内容齐，但戳记只推到「现在」）→ v1（只有 staging_dir）依次兜底。
         # 前缀命中 v2 时，下面的「修正缓存时间戳」会把戳记推到未来，
@@ -282,7 +281,6 @@ jobs:
           /workdir/openwrt/staging_dir/toolchain-*
           /workdir/openwrt/build_dir/toolchain-*
           /workdir/openwrt/build_dir/host
-          /workdir/openwrt/.sccache
         key: toolchain-base-v4-${{ steps.tc.outputs.fingerprint }}
 
     - name: 结果汇总

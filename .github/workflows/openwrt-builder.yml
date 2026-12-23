@@ -646,6 +646,22 @@ jobs:
         echo "✅ host 编译戳记: $(find build_dir/host -name '.built' 2>/dev/null | wc -l) 个"
         echo "✅ 工具链完成戳: $(ls staging_dir/toolchain-*/stamp/.gcc_final_installed 2>/dev/null | wc -l) 个"
 
+    - name: Rust 工具链诊断
+      run: |
+        cd /workdir/openwrt
+        echo "RUSTC=${RUSTC:-<unset>} CARGO=${CARGO:-<unset>} RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-<unset>}"
+        echo "which -a cargo: $(which -a cargo 2>/dev/null | tr '\n' ' ')"
+        echo "which -a rustc: $(which -a rustc 2>/dev/null | tr '\n' ' ')"
+        echo "--- host bin ---"
+        ls -l staging_dir/host/bin/cargo staging_dir/host/bin/rustc 2>&1 || true
+        echo "--- target std ---"
+        ls -l staging_dir/host/lib/rustlib/aarch64-unknown-linux-musl/lib/libcore-*.rlib 2>&1 | head -5 || true
+        echo "--- stamps ---"
+        ls -l --time-style=+%F_%T staging_dir/hostpkg/stamp/.rust_installed staging_dir/host/stamp/.rust_installed 2>&1 || true
+        echo "--- versions ---"
+        staging_dir/host/bin/rustc --version 2>&1 || true
+        staging_dir/host/bin/cargo --version 2>&1 || true
+
     - name: 工具链复用结果
       run: |
         KEY="toolchain-v4-${{ steps.tc.outputs.fingerprint }}"

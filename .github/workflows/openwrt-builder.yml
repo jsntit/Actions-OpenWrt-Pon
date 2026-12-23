@@ -542,35 +542,40 @@ jobs:
       # （main 已迁到 v6 的 ESM 实现，引用会漂移、不可复现）。
       uses: actions/cache/restore@v5
       with:
-        # 五块一起存（v4 增加 hostpkg）：
-        #   staging_dir/host      ← tools 装出来的宿主工具（ccache/gcc 包装等）
-        #   staging_dir/toolchain-* ← 交叉工具链产物 + stamp
-        #   build_dir/toolchain-*  ← 工具链编译目录（含 .built 戳记）
-        #   build_dir/host         ← tools 编译目录（含 .built 戳记）★ v2 新增
-        #   staging_dir/hostpkg   ← rustc/cargo 宿主工具安装目录 ★ v4 新增
+        # 八块一起存（v5 补齐 Rust 实际安装目录与 hostpkg/rustc 戳记）：
+        #   staging_dir/host            ← tools 装出来的宿主工具（ccache/gcc 包装等）
+        #   staging_dir/hostpkg         ← golang/python/node 等 hostpkg 安装目录 + stamp
+        #   staging_dir/target-*/host   ← rustc/cargo + target rust-std 实际安装目录 ★ v5 新增
+        #   staging_dir/toolchain-*     ← 交叉工具链产物 + stamp
+        #   build_dir/toolchain-*       ← 工具链编译目录（含 .built 戳记）
+        #   build_dir/host              ← tools 编译目录（含 .built 戳记）★ v2 新增
+        #   build_dir/hostpkg           ← hostpkg 编译戳记（保存前已裁掉大中间产物）★ v5 新增
+        #   build_dir/target-*/host     ← rustc 编译戳记（保存前已裁掉大中间产物）★ v5 新增
         #
-        # 为什么必须带 build_dir/host：tools 的「已编译」判定只看
-        # build_dir/host/<pkg>/.built。只恢复 staging_dir/host 而没有戳记，
-        # make 会把 30 多个 tools 全部重编（实测 19.9 分钟），
-        # 编完刷新 staging_dir/host/stamp/.tools_compile_* →
-        # 而 toolchain/compile 依赖 $(tools/stamp-compile) → 工具链被判为要重编
-        # （实测又 26.2 分钟）。也就是说少了 build_dir/host，
-        # 「工具链缓存命中」其实是假的，白烧 46 分钟。
+        # 为什么 v4 会导致 Rust 失败：
+        #   feeds/packages/lang/rust/Makefile 把 .rust_installed 戳记写在
+        #   staging_dir/hostpkg/stamp/，但把 rustc/cargo/libcore 装在
+        #   staging_dir/target-*/host/，编译戳记在 build_dir/target-*/host/rustc-*-src/.built。
+        #   v4 只缓存了 staging_dir/hostpkg 并把戳记推到未来 +6h，导致每次命中后
+        #   重编 Rust 2h20m 生成新 .built，却因 .rust_installed 在未来而跳过 Host/Install，
+        #   最终回退到 runner 自带 rustup（缺 aarch64-unknown-linux-musl 标准库）报错 E0463。
         path: |
           /workdir/openwrt/staging_dir/host
           /workdir/openwrt/staging_dir/hostpkg
+          /workdir/openwrt/staging_dir/target-*/host
           /workdir/openwrt/staging_dir/toolchain-*
           /workdir/openwrt/build_dir/toolchain-*
           /workdir/openwrt/build_dir/host
-        key: toolchain-v4-${{ steps.tc.outputs.fingerprint }}
-        # 兜底顺序 v2 → v1：
-        #   v2 = 内容齐（含 build_dir/host），但戳记只推到「现在」→ 命中后仍会重编
-        #   v1 = 只有 staging_dir，连 build_dir/host 都没有
-        # v3 与 v2 的内容完全一样，唯一区别是编译前会把戳记推到未来，
-        # 所以「前缀命中 v2」这一次不会重编，编完直接存成 v3；
-        # 之后三个分支都精确命中 v3，不再有任何前缀命中。
+          /workdir/openwrt/build_dir/hostpkg
+          /workdir/openwrt/build_dir/target-*/host
+        key: toolchain-v5-${{ steps.tc.outputs.fingerprint }}
+        # 兜底顺序：先匹配 base-v5 / base-v4 / 旧版 v4~v1，
+        # 首次升级 v5 时仍可复用旧缓存里的 tools + GCC 工具链（省 40 分钟），
+        # 下一步会清掉 v4 残缺的 .rust_installed 戳记，编完后回写成完整 v5。
         restore-keys: |
+          toolchain-base-v5-${{ steps.tc.outputs.fingerprint }}
           toolchain-base-v4-${{ steps.tc.outputs.fingerprint }}
+          toolchain-v4-${{ steps.tc.outputs.fingerprint }}
           toolchain-v3-${{ steps.tc.outputs.fingerprint }}
           toolchain-v2-${{ steps.tc.outputs.fingerprint }}
           toolchain-${{ steps.tc.outputs.fingerprint }}
@@ -579,95 +584,99 @@ jobs:
       # 源码是本次刚 clone 的（mtime = 现在），而缓存里的戳记 mtime 是几天前。
       # make 按「prereq 比 target 新就重编」判断，于是会认为源码更新过 → 全部重编。
       #
-      # 分两批 touch：
-      #   第 1 批 普通文件（源码/对象文件）      → 现在
-      #   第 2 批 戳记（stamp/、.built、.prepared…）→ 未来（now + 6h）
+      # 分两组目录处理：
+      #   1) tools + GCC 工具链（staging_dir/host、toolchain-*、build_dir/host、build_dir/toolchain-*）
+      #      - 非戳记文件 → 现在（NOW）
+      #      - 戳记文件   → 未来同一绝对时刻（FUT = now + 6h）
+      #      原因：tools/Makefile 的 $(STAGING_DIR_HOST)/.prepared 依赖每次新建的 tmp/.build，
+      #      不推到未来会触发 tools/toolchain 连锁重编。
       #
-      # ★ 第 2 批必须推到「未来」，不是「现在」。原因：
-      #
-      #     tools/Makefile:
-      #       $(STAGING_DIR)/.prepared: $(TMP_DIR)/.build
-      #     toolchain/Makefile:
-      #       $(curdir)//compile = $(STAGING_DIR)/.prepared $(TOOLCHAIN_DIR)/info.mk $(tools/stamp-compile)
-      #
-      #   tmp/ 不在缓存里，每次 make 都新建，tmp/.build 的 mtime = 本次构建开始时刻，
-      #   永远比 touch 到「现在」的 .prepared 新 → .prepared 规则重跑 →
-      #   $(curdir)//compile 的 prereq 变新 → 判定工具链要重编（实测 26.4 分钟）。
-      #   2026-11-10 run 42821007026 就是这样：日志里「Cache hit 1148MB」之后
-      #   照样跑了 toolchain/gcc/initial + final 共 22 分钟。
-      #
-      #   把 .prepared 推到 now+6h 之后，它永远比 tmp/.build 新，这条链就断了。
-      #   6 小时是安全余量：实测整条构建最长 3h12m（run 42821007026）。
-      #
-      # ★ 第 2 批必须用同一个**绝对**时间，不能分几次 `touch -d now+X`。
-      #   否则 .prepared 可能比 .gcc_final_installed 晚几微秒 → 又触发重编。
-      #   make 只在 prereq **严格更新** 时才重编，时间完全相同是安全的。
+      #   2) hostpkg + Rust（staging_dir/hostpkg、staging_dir/target-*/host、build_dir/hostpkg、build_dir/target-*/host）
+      #      - 全部文件（含戳记）统一推到 NOW（不要推到 FUT！）
+      #      原因：hostpkg 戳记只依赖已 clone 完的 feeds/（mtime 已经早于 NOW）和自身 .built，
+      #      不依赖 tmp/.build。统一推到 NOW 后：
+      #        · 缓存完整且 feeds 未变时，.prepared/.configured/.built/.*_installed 全部跳过；
+      #        · 一旦上游更新或缓存残缺触发重编，新生成的 .built（mtime > NOW）一定比
+      #          旧 *_installed（mtime = NOW）更新，绝不会再跳过 Host/Install。
       #
       # 用 cache-matched-key 而不是 cache-hit：restore-keys 前缀命中时
       # cache-hit 是 'false'，但确实恢复了东西，也需要 touch。
       if: env.REUSE_TOOLCHAIN == 'true' && steps.tc_cache.outputs.cache-matched-key != ''
       run: |
         cd /workdir/openwrt
-        DIRS="staging_dir/host staging_dir/hostpkg build_dir/host"
-        for d in staging_dir/toolchain-* build_dir/toolchain-*; do [ -d "$d" ] && DIRS="$DIRS $d"; done
+        DIRS="staging_dir/host build_dir/host"
+        for d in staging_dir/toolchain-* build_dir/toolchain-*; do
+          if [ -d "$d" ]; then DIRS="$DIRS $d"; fi
+        done
 
+        HOSTPKG_DIRS=""
+        for d in staging_dir/hostpkg staging_dir/target-*/host build_dir/hostpkg build_dir/target-*/host; do
+          if [ -d "$d" ]; then HOSTPKG_DIRS="$HOSTPKG_DIRS $d"; fi
+        done
+
+        NOW=$(date '+%Y-%m-%d %H:%M:%S')
         FUT=$(date -d 'now + 6 hours' '+%Y-%m-%d %H:%M:%S')
-        echo "戳记统一推到: ${FUT}"
+        echo "tools/toolchain 戳记推到: ${FUT}；hostpkg/rust 统一推到: ${NOW}"
 
         echo "--- touch 前 ---"
         ls -ld --time-style=+%F_%T staging_dir/host/stamp/.tools_compile_* 2>/dev/null | head -3 || true
 
-        # 第 1 批：非戳记文件 → 现在
+        # 1) tools + toolchain：非戳记 → NOW，戳记 → FUT
         find $DIRS -type f \
           ! -path '*/stamp/*' ! -name '.built*' ! -name '.configured*' \
           ! -name '.prepared*' ! -name '.installed*' \
-          -exec touch -h {} + 2>/dev/null || true
+          -exec touch -h -d "$NOW" {} + 2>/dev/null || true
 
-        # 第 2 批：戳记 → 未来同一个时刻
         find $DIRS \( -path '*/stamp/*' -o -name '.built*' -o -name '.configured*' \
              -o -name '.prepared*' -o -name '.installed*' \) \
           -exec touch -h -d "$FUT" {} + 2>/dev/null || true
 
-        # staging_dir/.prepared 不在 DIRS 里（DIRS 只有 staging_dir/host/*），单独补。
-        # 它正是 tools/Makefile 里 $(STAGING_DIR)/.prepared: $(TMP_DIR)/.build 的目标。
-        for f in staging_dir/.prepared staging_dir/host/.prepared; do
-          if [ -e "$f" ]; then
-            touch -h -d "$FUT" "$f"
-            echo "✅ 已推到未来: $f"
+        if [ -e staging_dir/host/.prepared ]; then
+          touch -h -d "$FUT" staging_dir/host/.prepared
+          echo "✅ 已推到未来: staging_dir/host/.prepared"
+        else
+          echo "::warning::staging_dir/host/.prepared 不存在（tools 大概没编完过，tools 阶段会重跑）"
+        fi
+        [ -e staging_dir/.prepared ] && touch -h -d "$FUT" staging_dir/.prepared || true
+
+        # 2) hostpkg + rust：统一推到 NOW（不推未来，防止重编后跳过 Host/Install）
+        if [ -n "$HOSTPKG_DIRS" ]; then
+          find $HOSTPKG_DIRS -type f -exec touch -h -d "$NOW" {} + 2>/dev/null || true
+        fi
+
+        # 3) Rust 缓存完整性自检：
+        #    防止恢复旧版 v4 缓存或其他异常导致「有 .rust_installed 但无 rustc/cargo/target libcore」
+        if [ -e staging_dir/hostpkg/stamp/.rust_installed ]; then
+          RUSTC_BIN=$(ls staging_dir/target-*/host/bin/rustc 2>/dev/null | head -1 || true)
+          CARGO_BIN=$(ls staging_dir/target-*/host/bin/cargo 2>/dev/null | head -1 || true)
+          LIBCORE=$(ls staging_dir/target-*/host/lib/rustlib/*-musl/lib/libcore-*.rlib 2>/dev/null | head -1 || true)
+          if [ -n "$RUSTC_BIN" ] && [ -x "$RUSTC_BIN" ] \
+             && [ -n "$CARGO_BIN" ] && [ -x "$CARGO_BIN" ] \
+             && [ -n "$LIBCORE" ] \
+             && RUSTC_VER=$("$RUSTC_BIN" --version 2>/dev/null) \
+             && "$CARGO_BIN" --version >/dev/null 2>&1; then
+            echo "✅ Rust 缓存完整: ${RUSTC_VER}"
           else
-            echo "::warning::$f 不存在（tools 大概没编完过，tools 阶段会重跑）"
+            echo "::warning::检测到残缺的 Rust 缓存（有 .rust_installed 但缺少或无法运行 staging_dir/target-*/host 下的 rustc/cargo/libcore），清除戳记以强制重新编译安装"
+            rm -f staging_dir/hostpkg/stamp/.rust_installed
+            rm -rf build_dir/target-*/host/rustc-*-src
           fi
-        done
+        fi
 
         echo "--- touch 后 ---"
         ls -ld --time-style=+%F_%T staging_dir/host/stamp/.tools_compile_* 2>/dev/null | head -3 || true
-        ls -ld --time-style=+%F_%T staging_dir/.prepared 2>/dev/null || true
         echo "✅ tools 戳记: $(ls staging_dir/host/stamp/.tools_compile_* 2>/dev/null | wc -l) 个"
         echo "✅ host 编译戳记: $(find build_dir/host -name '.built' 2>/dev/null | wc -l) 个"
+        echo "✅ hostpkg 编译戳记: $(find build_dir/hostpkg build_dir/target-*/host -maxdepth 2 -name '.built' 2>/dev/null | wc -l) 个"
         echo "✅ 工具链完成戳: $(ls staging_dir/toolchain-*/stamp/.gcc_final_installed 2>/dev/null | wc -l) 个"
-
-    - name: Rust 工具链诊断
-      run: |
-        cd /workdir/openwrt
-        echo "RUSTC=${RUSTC:-<unset>} CARGO=${CARGO:-<unset>} RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-<unset>}"
-        echo "which -a cargo: $(which -a cargo 2>/dev/null | tr '\n' ' ')"
-        echo "which -a rustc: $(which -a rustc 2>/dev/null | tr '\n' ' ')"
-        echo "--- host bin ---"
-        ls -l staging_dir/host/bin/cargo staging_dir/host/bin/rustc 2>&1 || true
-        echo "--- target std ---"
-        ls -l staging_dir/host/lib/rustlib/aarch64-unknown-linux-musl/lib/libcore-*.rlib 2>&1 | head -5 || true
-        echo "--- stamps ---"
-        ls -l --time-style=+%F_%T staging_dir/hostpkg/stamp/.rust_installed staging_dir/host/stamp/.rust_installed 2>&1 || true
-        echo "--- versions ---"
-        staging_dir/host/bin/rustc --version 2>&1 || true
-        staging_dir/host/bin/cargo --version 2>&1 || true
 
     - name: 工具链复用结果
       run: |
-        KEY="toolchain-v4-${{ steps.tc.outputs.fingerprint }}"
+        KEY="toolchain-v5-${{ steps.tc.outputs.fingerprint }}"
         MATCHED="${{ steps.tc_cache.outputs.cache-matched-key }}"
         HIT="${{ steps.tc_cache.outputs.cache-hit }}"
         TOOLS_STAMP=$(ls /workdir/openwrt/staging_dir/host/stamp/.tools_compile_* 2>/dev/null | wc -l)
+        RUSTC_BIN=$(ls /workdir/openwrt/staging_dir/target-*/host/bin/rustc 2>/dev/null | head -1 || true)
 
         if [ "$REUSE_TOOLCHAIN" != "true" ]; then
           echo "::notice::已选择「不复用工具链」，本次将从头编译工具链（会慢 20~40 分钟）"
@@ -680,7 +689,7 @@ jobs:
           echo "::notice::工具链缓存精确命中（$KEY），tools 和工具链都跳过"
           STATE="精确命中，tools + 工具链均跳过"
         else
-          # restore-keys 兜底到旧版缓存：工具链在，但 tools 的 build_dir 可能缺
+          # restore-keys 兜底到旧版缓存：工具链在，但 tools/rust 的 build_dir 可能缺
           echo "::notice::工具链缓存前缀命中（$MATCHED），非当前版本"
           STATE="前缀命中 \`$MATCHED\`"
         fi
@@ -693,6 +702,15 @@ jobs:
         ls /workdir/openwrt/staging_dir/toolchain-*/stamp/.gcc_final_installed 2>/dev/null \
           && echo "✅ 工具链完成戳已恢复" \
           || echo "::warning::没找到 .gcc_final_installed，工具链可能会重编"
+        if [ -n "$RUSTC_BIN" ] && [ -x "$RUSTC_BIN" ] \
+           && [ -e /workdir/openwrt/staging_dir/hostpkg/stamp/.rust_installed ] \
+           && RUSTC_VER=$("$RUSTC_BIN" --version 2>/dev/null); then
+          RUST_STATE="已复用（${RUSTC_VER}）"
+          echo "✅ Rust 工具链缓存已恢复: $RUST_STATE"
+        else
+          RUST_STATE="未命中（本次随固件编译并写入 v5 缓存）"
+          echo "ℹ Rust 工具链缓存未就绪，本次将编译并写入 v5 缓存"
+        fi
 
         {
           echo "### 工具链"
@@ -700,6 +718,7 @@ jobs:
           echo "- 指纹：\`${{ steps.tc.outputs.fingerprint }}\`"
           echo "- 状态：$STATE"
           echo "- tools 完成戳：${TOOLS_STAMP} 个"
+          echo "- Rust 工具链：$RUST_STATE"
         } >> "$GITHUB_STEP_SUMMARY"
 
     - name: 计算下载缓存 key
@@ -784,21 +803,38 @@ jobs:
         echo "DEVICE_NAME=_${DN}" >> "$GITHUB_ENV"
         echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> "$GITHUB_ENV"
 
+    - name: 裁剪 hostpkg 缓存中间产物
+      if: >-
+        always() && env.REUSE_TOOLCHAIN == 'true'
+        && steps.tc.outcome == 'success'
+        && steps.tc.outputs.fingerprint != ''
+        && steps.tc_cache.outputs.cache-hit != 'true'
+        && steps.compile.outcome == 'success'
+      run: |
+        cd /workdir/openwrt
+        # 仅保留已编完的 hostpkg / rustc 编译目录里的戳记（与 CONFIG_AUTOREMOVE 等价），
+        # 清掉数 GB 的编译中间目录（如 rustc-*-src/build），既防缓存撑爆，又能让下次直接跳过 host-compile。
+        for d in build_dir/hostpkg/* build_dir/target-*/host/*; do
+          [ -f "$d/.built" ] || continue
+          find "$d" -mindepth 1 -maxdepth 1 \
+            ! \( -type f \( -name '.prepared*' -o -name '.configured*' -o -name '.built*' -o -name '.installed*' \) \) \
+            -exec rm -rf {} +
+        done
+        echo "--- 待缓存目录体积 ---"
+        du -sh staging_dir/host staging_dir/hostpkg staging_dir/target-*/host \
+          staging_dir/toolchain-* build_dir/toolchain-* build_dir/host \
+          build_dir/hostpkg build_dir/target-*/host 2>/dev/null || true
+
     - name: Save toolchain cache
-      # 保存条件 = 「key 没有精确存在」（cache-hit != 'true'）。
+      # 保存条件 = 「key 没有精确存在」（cache-hit != 'true'）且编译成功。
       #
-      # ★ 这一条同时覆盖了「前缀命中也要回写」，这正是 v3 迁移能落地的关键：
-      #   restore-keys 兜底到 v2/v1 时 cache-hit 是 'false' —— 虽然恢复了东西，
-      #   但那是旧版内容（戳记只推到「现在」，命中后仍会重编）。
-      #   本次编完必须存一份 v3，之后三个分支才能精确命中。
-      #   反过来说，v3 已精确存在时再存毫无意义（同 key 不可覆盖），
-      #   真要强制重建就升 v4，或者用 Toolchain Builder 的 force_rebuild。
+      # ★ 这一条同时覆盖了「前缀命中也要回写」：
+      #   restore-keys 兜底到旧版（如 v4 / base-v5）时 cache-hit 是 'false'，
+      #   本次编完会存成完整的 v5，之后三个分支就能精确命中。
+      #   反过来说，v5 已精确存在时再存毫无意义（同 key 不可覆盖），
+      #   真要强制重建就升版本号，或者用 Toolchain Builder 的 force_rebuild。
       #
-      # ⚠ 必须再要求「指纹非空」。
-      #   前面的「强制目标平台与机型」一旦失败，后面的「计算工具链指纹」就是
-      #   skipped，steps.tc.outputs.fingerprint 取不到值 → 展开成空串，
-      #   而这里用的是 always()，于是会存出一个 key 为 `toolchain-` 的空缓存
-      #   （实测 12880 字节、只有目录骨架），把分支的缓存命名空间污染掉。
+      # ⚠ 必须再要求「指纹非空」且 compile 成功，防止存出空缓存或坏缓存。
       if: >-
         always() && env.REUSE_TOOLCHAIN == 'true'
         && steps.tc.outcome == 'success'
@@ -807,14 +843,17 @@ jobs:
         && steps.compile.outcome == 'success'
       uses: actions/cache/save@v5
       with:
-        # 与 restore 的 path / key 必须逐项一致（含 build_dir/host、staging_dir/hostpkg）
+        # 与 restore 的 path / key 必须逐项一致
         path: |
           /workdir/openwrt/staging_dir/host
           /workdir/openwrt/staging_dir/hostpkg
+          /workdir/openwrt/staging_dir/target-*/host
           /workdir/openwrt/staging_dir/toolchain-*
           /workdir/openwrt/build_dir/toolchain-*
           /workdir/openwrt/build_dir/host
-        key: toolchain-v4-${{ steps.tc.outputs.fingerprint }}
+          /workdir/openwrt/build_dir/hostpkg
+          /workdir/openwrt/build_dir/target-*/host
+        key: toolchain-v5-${{ steps.tc.outputs.fingerprint }}
 
     - name: Check space usage
       if: (!cancelled())

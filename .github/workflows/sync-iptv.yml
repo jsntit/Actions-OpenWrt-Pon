@@ -1,0 +1,147 @@
+#
+# File: .github/workflows/sync-iptv.yml
+# Description: 定时从 jsntit/jsyd-iptv 同步 files/www/iptv.m3u8 到包含该文件的分支
+#
+# This is free software, licensed under the MIT License.
+#
+
+name: Sync IPTV Playlist
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_branches:
+        description: '要同步的分支（auto=自动同步所有已包含 files/www/iptv.m3u8 的分支；也可空格分隔指定分支名）'
+        required: false
+        default: 'auto'
+  schedule:
+    # 每天北京时间 04:30（UTC 20:30）检查一次并自动同步。
+    # ⚠ schedule 只在默认分支（main）上的 workflow 文件生效。
+    - cron: '30 20 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-iptv
+  cancel-in-progress: false
+
+env:
+  IPTV_URL: https://raw.githubusercontent.com/jsntit/jsyd-iptv/refs/heads/main/m3u/iptv.m3u8
+  TARGET_PATH: files/www/iptv.m3u8
+  TARGET_BRANCHES: ${{ github.event.inputs.target_branches || 'auto' }}
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@main
+      with:
+        fetch-depth: 0
+
+    - name: Download and validate iptv.m3u8
+      id: fetch
+      run: |
+        set -euo pipefail
+        TMP_FILE="${RUNNER_TEMP}/iptv.m3u8"
+        echo "正在拉取: ${IPTV_URL}"
+        curl -fsSL --retry 3 --retry-delay 5 "${IPTV_URL}" -o "${TMP_FILE}"
+
+        if [ ! -s "${TMP_FILE}" ]; then
+          echo "::error::下载到的 iptv.m3u8 为空"
+          exit 1
+        fi
+        if ! head -n 1 "${TMP_FILE}" | grep -q '^#EXTM3U'; then
+          echo "::error::下载到的 iptv.m3u8 首行不是 #EXTM3U，拒绝覆盖"
+          head -n 5 "${TMP_FILE}"
+          exit 1
+        fi
+
+        CHANNELS="$(grep -c '^#EXTINF' "${TMP_FILE}" || true)"
+        BYTES="$(wc -c < "${TMP_FILE}" | tr -d '[:space:]')"
+        SHA="$(sha256sum "${TMP_FILE}" | awk '{print $1}')"
+
+        if [ "${CHANNELS}" -le 0 ]; then
+          echo "::error::下载到的 iptv.m3u8 未包含有效 #EXTINF 频道条目，拒绝覆盖"
+          exit 1
+        fi
+
+        echo "✅ 校验通过: ${CHANNELS} 个频道, ${BYTES} 字节, sha256=${SHA:0:12}"
+        {
+          echo "file=${TMP_FILE}"
+          echo "channels=${CHANNELS}"
+          echo "bytes=${BYTES}"
+          echo "sha=${SHA}"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Sync target branches
+      env:
+        TMP_FILE: ${{ steps.fetch.outputs.file }}
+        CHANNELS: ${{ steps.fetch.outputs.channels }}
+        BYTES: ${{ steps.fetch.outputs.bytes }}
+        NEW_SHA: ${{ steps.fetch.outputs.sha }}
+      run: |
+        set -euo pipefail
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+        git fetch --no-tags --prune origin
+
+        BRANCHES=()
+        if [ -z "${TARGET_BRANCHES}" ] || [ "${TARGET_BRANCHES}" = "auto" ]; then
+          while IFS= read -r br; do
+            [ -z "${br}" ] && continue
+            [ "${br}" = "HEAD" ] && continue
+            if git cat-file -e "origin/${br}:${TARGET_PATH}" 2>/dev/null; then
+              BRANCHES+=("${br}")
+            fi
+          done < <(git for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin)
+        else
+          read -r -a BRANCHES <<< "${TARGET_BRANCHES}"
+        fi
+
+        if [ "${#BRANCHES[@]}" -eq 0 ]; then
+          echo "::notice::未发现包含 ${TARGET_PATH} 的分支，跳过同步。"
+          exit 0
+        fi
+
+        echo "待检查分支: ${BRANCHES[*]}"
+        SUMMARY_ROWS="${RUNNER_TEMP}/sync-summary.md"
+        : > "${SUMMARY_ROWS}"
+
+        for br in "${BRANCHES[@]}"; do
+          if ! git rev-parse --verify "refs/remotes/origin/${br}" >/dev/null 2>&1; then
+            echo "::error::远程分支 origin/${br} 不存在"
+            exit 1
+          fi
+
+          git checkout -B "${br}" "origin/${br}"
+          mkdir -p "$(dirname "${TARGET_PATH}")"
+
+          if [ -f "${TARGET_PATH}" ] && cmp -s "${TMP_FILE}" "${TARGET_PATH}"; then
+            echo "✅ [${br}] ${TARGET_PATH} 已是最新，无变化"
+            echo "| \`${br}\` | 无变化 | ${CHANNELS} 频道 / ${BYTES} 字节 |" >> "${SUMMARY_ROWS}"
+            continue
+          fi
+
+          cp "${TMP_FILE}" "${TARGET_PATH}"
+          git add "${TARGET_PATH}"
+          git commit -m "chore(iptv): sync ${TARGET_PATH} from jsyd-iptv (${CHANNELS} channels)"
+          git push origin "HEAD:refs/heads/${br}"
+          echo "✅ [${br}] 已更新并推送 ${TARGET_PATH}"
+          echo "| \`${br}\` | ✅ 已更新 | ${CHANNELS} 频道 / ${BYTES} 字节 |" >> "${SUMMARY_ROWS}"
+        done
+
+        {
+          echo "## IPTV 列表同步结果"
+          echo ""
+          echo "- 上游源：\`${IPTV_URL}\`"
+          echo "- 文件 SHA-256：\`${NEW_SHA:0:16}\`"
+          echo ""
+          echo "| 分支 | 状态 | 内容 |"
+          echo "| --- | --- | --- |"
+          cat "${SUMMARY_ROWS}"
+        } >> "$GITHUB_STEP_SUMMARY"
